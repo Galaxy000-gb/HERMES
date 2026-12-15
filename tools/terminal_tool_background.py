@@ -10,6 +10,9 @@ import logging
 import sys
 from typing import Any, List, Optional
 
+from agent.completion_notices.rendering import should_surface_notification
+from agent.delegation_context import is_delegated_child_context
+
 logger = logging.getLogger("tools.terminal_tool")
 
 # A silent background process (no notify_on_complete / watch_patterns) is right
@@ -244,10 +247,9 @@ def spawn_background_process(
             result_data["notify_on_complete"] = True
             if proc_session.watcher_platform:
                 _register_completion_watcher(process_registry, proc_session, session_key)
-            from agent.delegation_context import is_delegated_child_context
-            if is_delegated_child_context():
-                result_data["notify_on_complete"] = False
-                result_data["subagent_note"] = _SUBAGENT_NOTIFY_NOTE
+            result_data.update(_completion_notification_receipt(proc_session))
+            if heartbeat_seconds and result_data.get("notification_suppressed"):
+                result_data["heartbeat_ignored"] = "heartbeat suppressed by the child-process notification policy"
             elif heartbeat_seconds and "completion_delivery" in result_data:
                 # A finite turn's stop gate delivers the completion only; nothing routes a heartbeat.
                 result_data["heartbeat_ignored"] = "heartbeats are not delivered in a one-shot run"
@@ -269,7 +271,7 @@ def spawn_background_process(
 
 
 _SUBAGENT_NOTIFY_NOTE = (
-    "You are a subagent: this process's completion notice will NOT reach your parent, and the process is killed when "
+    "The completion watcher remains armed. You are a subagent: this process is killed when "
     "you finish. Before you finish, either wait for it (process_manage wait), kill it, or hand it to your parent with "
     "process_manage(action='handoff', session_id=..., data='<purpose>') so the parent receives its completion. For CI "
     "watchers prefer returning the fact (PR number, SHA) and letting the parent watch."
@@ -277,10 +279,25 @@ _SUBAGENT_NOTIFY_NOTE = (
 
 _YIELDED_NOTE = (
     "The user sent a message while this command was running, so it was moved to the "
-    "background WITHOUT being killed and is still running. You will be notified when it "
-    "exits (notify_on_complete). Read the user's message and respond to it now; use "
+    "background WITHOUT being killed and is still running. Completion notification settings are "
+    "reported separately below. Read the user's message and respond to it now; use "
     "process_manage(action='poll'|'wait'|'log', session_id=...) to check on this command."
 )
+
+
+def _completion_notification_receipt(session) -> dict:
+    """Report armed intent independently of the current owner's delivery policy."""
+    receipt = {"notify_on_complete": bool(session.notify_on_complete)}
+    if not session.notify_on_complete:
+        receipt["notify_unsupported"] = _ASYNC_UNSUPPORTED_NOTE
+    elif is_delegated_child_context():
+        suppressed = not should_surface_notification({"owner_task_id": session.owner_task_id})
+        receipt["notification_suppressed"] = suppressed
+        receipt["subagent_note"] = (
+            "Completion delivery is currently suppressed by child-process policy. " if suppressed else
+            "Completion delivery is currently enabled by child-process policy. "
+        ) + _SUBAGENT_NOTIFY_NOTE
+    return receipt
 
 
 def yield_to_background_handler(
@@ -305,6 +322,7 @@ def yield_to_background_handler(
         logger.info("foreground command yielded to background as %s (pid %s)", session.id, session.pid)
         return {
             "output": output_so_far, "returncode": None, "yielded_session_id": session.id, "pid": session.pid,
+            "notification_receipt": _completion_notification_receipt(session),
         }
     return _handler
 
