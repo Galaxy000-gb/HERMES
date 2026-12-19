@@ -97,9 +97,18 @@ describe('Stop: the screen shows the partial the session saves (#121594)', () =>
     await flushDeltas()
     expect(assistantTexts()).toEqual([])
 
-    emit({ payload: { status: 'interrupted', text: 'Hello there' }, session_id: SID, type: 'message.complete' })
+    emit({
+      payload: { status: 'interrupted', text: 'Operation interrupted: stopped by user.' },
+      session_id: SID,
+      type: 'message.complete'
+    })
 
-    expect(assistantTexts()).toEqual(['Hello there'])
+    expect(assistantTexts()).toEqual(['Operation interrupted: stopped by user.'])
+    const bubble = stream
+      .state()
+      .messages.findLast(message => message.role === 'assistant' && !message.hidden)
+    expect(bubble?.interrupted).toBe(true)
+    expect(assistantTexts().join('')).not.toContain('waiting for model response')
   })
 
   it('never shortens or rewrites the shown partial', async () => {
