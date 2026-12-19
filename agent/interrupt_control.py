@@ -312,6 +312,16 @@ def interrupted_turn_result(interrupt_text, messages, api_call_count, turn_exit_
     }
 
 
+def is_system_stop_result(result: Any) -> bool:
+    """True when an interrupted result records a system producer rather than the user's Stop."""
+    data = result if isinstance(result, dict) else {}
+    exit_reason = str(data.get("turn_exit_reason") or "")
+    if exit_reason.startswith(("interrupted_by_system(", "interrupted_during_api_call(")):
+        return True
+    tool_reason = data.get("tool_interrupt_reason") or data.get("interrupt_reason")
+    return bool(tool_reason) and str(tool_reason) not in USER_INTERRUPT_REASONS
+
+
 def queued_followup_stop_notice(response: Any, result: dict) -> Optional[str]:
     """Return a reasoned system-stop notice for queued-followup delivery, else None for user steers."""
     exit_reason = str(result.get("turn_exit_reason") or "")

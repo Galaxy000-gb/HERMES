@@ -281,6 +281,15 @@ def terminal_run_status(result: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     }
     if not finished and result.get("turn_exit_reason"):
         fields["turn_exit_reason"] = str(result["turn_exit_reason"])
+    if interrupted:
+        # Always put a human-readable reason on cancelled runs so clients never show
+        # bare "Run interrupted" / empty content. The result normalization already ran
+        # upstream; this is the last defense for legacy/test producers.
+        from agent.interrupt_control import ensure_interrupt_result_text
+
+        fields["error"] = ensure_interrupt_result_text(
+            result, final_response=result.get("final_response") or result.get("error"),
+        )
     if result.get("pending_steer"):
         # Undelivered steer text rides on every terminal event/status for client replay.
         fields["pending_steer"] = result["pending_steer"]
