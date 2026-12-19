@@ -3109,12 +3109,10 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 name, payload = item
                 await response.write(_sse_frame(payload, event=name, ensure_ascii=False))
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError):
-            await self._drain_session_stream_task_on_disconnect(
-                run_id, task, interrupt_message="SSE client disconnected", shield_wait=False)
+            await self._drain_session_stream_task_on_disconnect(run_id, task, interrupt_message="SSE client disconnected", shield_wait=False, tool_reason="sse client disconnected")
             logger.info("Session SSE client disconnected; interrupted live run %s", run_id)
         except asyncio.CancelledError:
-            await self._drain_session_stream_task_on_disconnect(
-                run_id, task, interrupt_message="SSE task cancelled", shield_wait=True)
+            await self._drain_session_stream_task_on_disconnect(run_id, task, interrupt_message="SSE task cancelled", shield_wait=True, tool_reason="sse task cancelled")
             logger.info("Session SSE task cancelled; drained live run %s", run_id)
             raise
         except Exception as exc:
@@ -3134,9 +3132,9 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         return _approval_notify
 
     async def _drain_session_stream_task_on_disconnect(
-        self, run_id: str, task: asyncio.Task, *, interrupt_message: str, shield_wait: bool
+        self, run_id: str, task: asyncio.Task, *, interrupt_message: str, shield_wait: bool, tool_reason: str | None = None,
     ) -> None:
-        """Preserve live run control refs until the executor-backed turn actually exits."""
+        """Preserve live run control refs until the executor-backed turn actually exits; ``tool_reason`` attributes a system disconnect."""
         agent = self._active_run_agents.get(run_id)
         if agent is None:
             if not task.done():
@@ -3145,7 +3143,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                     await task
             return
         with suppress(Exception):
-            agent.interrupt(interrupt_message)
+            agent.interrupt(interrupt_message, tool_reason=tool_reason)
         if not task.done():
             with suppress(Exception):
                 await (asyncio.shield(task) if shield_wait else task)
