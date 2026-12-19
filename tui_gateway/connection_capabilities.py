@@ -38,8 +38,6 @@ def apply_client_capabilities(transport, params: dict) -> dict:
         if problem := client_problem(params["client"]):
             raise ClientCapabilitiesRefused(problem)
         transport.client_identity = normalized_client(params["client"])
-        from tui_gateway import app_vault_lock
-        app_vault_lock.client_declared(transport)
     if "server_requests" in params:
         server_requests.advertise(transport, bool(params.get("server_requests")))
     if "device" in params and hasattr(transport, "auth_identity"):
