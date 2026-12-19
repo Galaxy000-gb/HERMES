@@ -995,7 +995,8 @@ export const en: Translations = {
           `Not detected. Install the ${name} command-line tool and sign in to it; Hermes picks it up automatically.`,
         disabledDesc: 'Detected but turned off for Hermes.',
         lockedDesc: 'Detected. The agent will ask you to unlock it when it needs a login, or unlock now.',
-        unlockedDesc: 'Unlocked for this session. Locks automatically after 30 minutes idle or when Hermes closes.',
+        unlockedDesc:
+          'Locks after 30 minutes without use. Closing the app doesn\'t lock it while Hermes keeps running in the background, so scheduled jobs and chats keep access. Select Lock to end access now.',
         statusLocked: 'Locked',
         statusNotDetected: 'Not detected',
         statusOff: 'Off',

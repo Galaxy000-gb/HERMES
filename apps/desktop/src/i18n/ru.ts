@@ -1405,6 +1405,11 @@ export const ruOverrides = {
     },
     // Edit saved item. Other vault strings: overlay-gaps.json.
     vault: {
+      sources: {
+        unlockedDesc:
+          'Блокируется после 30 минут без использования. Пока Hermes работает в фоне, закрытие приложения не блокирует доступ, поэтому задачи по расписанию и чаты сохраняют его. Нажмите «Заблокировать», чтобы закрыть доступ сейчас.',
+        lock: 'Заблокировать'
+      },
       editAction: 'Изменить сохранённый элемент',
       editTitle: 'Изменить сохранённый элемент',
       editDescription:

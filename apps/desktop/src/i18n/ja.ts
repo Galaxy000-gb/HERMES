@@ -583,7 +583,8 @@ export const jaOverrides = {
         disabledDesc: '検出済みですが、Hermes では無効になっています。',
         lockedDesc:
           '検出済み。エージェントがログイン情報を必要とするときにロック解除を求めます。今すぐ解除することもできます。',
-        unlockedDesc: 'このセッションでロック解除済み。30分間操作がないか Hermes を閉じると自動的にロックされます。',
+        unlockedDesc:
+          '30分間使用されないとロックされます。Hermes がバックグラウンドで動作している間は、アプリを閉じてもロックされないため、定期実行タスクやチャットで引き続き使えます。今すぐアクセスを終了するには「ロック」を選択してください。',
         statusLocked: 'ロック中',
         statusNotDetected: '未検出',
         statusOff: 'オフ',

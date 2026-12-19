@@ -123,7 +123,11 @@ is ever typed as browser input.
 ## Managing what's saved
 
 - **Desktop → Settings → Passwords & Logins**: everything saved, the detected
-  password managers with Unlock/Lock, Add, Remove.
+  password managers with Unlock/Lock, Add, Remove. A manager unlocked here locks
+  30 minutes after the last use of a login. Browsing this page doesn’t reset the
+  timer. While the gateway keeps running, the manager stays unlocked across app
+  restarts so scheduled jobs and chats can still use it. Select **Lock** to end
+  access immediately.
 - **CLI**: `hermes vault list`, `hermes vault add`, `hermes vault rm <handle>`,
   `hermes vault sources`, `hermes vault key`.
 

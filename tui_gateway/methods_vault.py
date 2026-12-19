@@ -49,15 +49,18 @@ _profile_scoped = _registry.profile_scoped
 @_profile_scoped
 def _(rid, params: dict) -> dict:
     """Metadata-only listing across every enabled backend (local + unlocked password managers).
-    Each item carries ``backend``; locked managers contribute nothing (see vault.sources)."""
+    Each item carries ``backend``; locked managers contribute nothing (see vault.sources). Showing the
+    list is not a use of the manager: it never postpones the idle lock."""
     try:
         from agent.vault_backends import enabled_backends
+        from agent.vault_backends.unlock import browsing
 
         items = []
-        for backend in enabled_backends():
-            if backend.needs_unlock and not backend.is_unlocked():
-                continue
-            items.extend({**meta.to_dict(), "backend": backend.name} for meta in backend.list_items())
+        with browsing():
+            for backend in enabled_backends():
+                if backend.needs_unlock and not backend.is_unlocked():
+                    continue
+                items.extend({**meta.to_dict(), "backend": backend.name} for meta in backend.list_items())
         return _ok(rid, {"items": items})
     except Exception as e:
         return _err(rid, 5095, str(e))
