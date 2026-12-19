@@ -1646,6 +1646,10 @@ def build_api_messages(
         project_tool_calls(agent, api_msg)
         api_messages.append(api_msg)
 
+    from agent.client_origin import apply_client_origin_markers
+
+    apply_client_origin_markers(canonical_messages, api_messages)
+
     # Rows rebuilt from the session DB carry ``[screenshot]`` lines: re-attach the newest retained
     # images on this wire copy (vision.replay_recent_images; native image input only).
     from agent.image_replay import replay_for_agent
