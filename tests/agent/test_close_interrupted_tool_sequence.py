@@ -83,3 +83,13 @@ def test_only_an_interrupted_close_carries_the_stopped_mark():
     assert close_interrupted_tool_sequence(truncated, "Response truncated.") is True
     assert "display_metadata" not in truncated[-1]
     assert "finish_reason" not in truncated[-1]
+
+
+def test_waiting_sentinel_closes_hidden_like_the_bare_placeholder():
+    """The wait-for-model sentinel is metadata, never the closing row's user-visible text."""
+    messages = _tool_tail()
+    sentinel = "Operation interrupted: waiting for model response (1.2s elapsed)."
+    assert close_interrupted_tool_sequence(messages, sentinel, stopped=True) is True
+    assert messages[-1]["content"] == ""
+    assert messages[-1]["display_kind"] == "hidden"
+    assert sentinel not in messages[-1]["content"]

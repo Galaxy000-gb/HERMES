@@ -695,6 +695,43 @@ def _settle_leftover_steer(agent, result) -> bool:
     return user_stop
 
 
+def _apply_terminal_result_status(
+    agent, result: dict, final_response: Any, _turn_exit_reason: Any,
+    failed: bool, interrupted: bool, _exit_failure: Any, saved: Any,
+) -> None:
+    """Stamp ``error`` / ``failure_reason`` onto ``result`` for persistence, loop, or interrupt exits."""
+    if failed and str(_turn_exit_reason) == "session_persistence_failed":
+        from agent.turn_tool_tally import unsaved_after_run
+        from hermes_constants import profile_cli_selector
+
+        # Never rebind final_response here: the memory sync and the background-review gate
+        # below must still see an empty response on a persistence-failed turn. With explanations
+        # off the reply is empty, and once a tool may have run the generic resend advice could repeat it;
+        # ``tools_may_have_run`` lets the gateway say so without echoing ``error``.
+        result["tools_may_have_run"] = unsaved_after_run(agent)
+        result["error"] = final_response or (
+            render_exit_explanation(agent, _turn_exit_reason) if result["tools_may_have_run"] else
+            "session storage could not be written — check the state database "
+            f"health (`hermes {profile_cli_selector()}doctor`), then send your message again"
+        )
+        _cause = getattr(agent, "_last_persistence_error_cause", None)
+        result["failure_reason"] = "session_persistence_failed:" + (_cause or "unknown")
+    elif _exit_failure is not None:
+        if failed:
+            result["error"] = final_response or str(_turn_exit_reason)
+        stamp_failure(result, _exit_failure.reason, _exit_failure.retryable)
+    elif interrupted:
+        # Surfaces that only read ``error`` (API cancelled runs, some clients) still get the
+        # reason. Re-check the sentinel here too: never re-stamp a reasonless line.
+        from agent.interrupt_control import ensure_interrupt_result_text, is_bare_interrupt_text
+
+        result["error"] = (
+            ensure_interrupt_result_text(result, final_response=final_response)
+            if is_bare_interrupt_text(final_response) else final_response
+        )
+    _stamp_unsaved(agent, result, saved)
+
+
 def finalize_turn(
     agent, *, final_response, api_call_count, interrupted, failed, messages, conversation_history,
     effective_task_id, turn_id, user_message, original_user_message, _should_review_memory,
@@ -752,6 +789,17 @@ def finalize_turn(
                 "No reply: the turn stopped while a tool result was still pending. "
                 "Send `continue` to let the model summarize."
             )
+
+    # Interrupted turns always carry a reasoned user-visible line (never the bare
+    # placeholder or the wait-for-model sentinel). Fill BEFORE transcript close / persist
+    # and before ``result["error"]`` is stamped so history, CLI, gateway, API SSE,
+    # Desktop/WebUI and relay clients all read the same reason.
+    if interrupted:
+        from agent.interrupt_control import ensure_interrupt_final_response
+
+        final_response = ensure_interrupt_final_response(
+            agent, final_response, turn_exit_reason=_turn_exit_reason,
+        )
 
     # Loop exits that are failures in their own right (outer-loop error cap, shutdown, context
     # that could not be shrunk) carry the verdict the UI descriptor needs; a bare
@@ -921,27 +969,9 @@ def finalize_turn(
     # Persistence failures already set failed=True; also stamp `error` so the gateway
     # surfaces status="error" (desktop can toast) instead of a quiet complete frame, plus
     # the machine-readable cause 'session_persistence_failed:<locked|compression|...>'.
-    if failed and str(_turn_exit_reason) == "session_persistence_failed":
-        from agent.turn_tool_tally import unsaved_after_run
-        from hermes_constants import profile_cli_selector
-
-        # Never rebind final_response here: the memory sync and the background-review gate
-        # below must still see an empty response on a persistence-failed turn. With explanations
-        # off the reply is empty, and once a tool may have run the generic resend advice could repeat it;
-        # ``tools_may_have_run`` lets the gateway say so without echoing ``error``.
-        result["tools_may_have_run"] = unsaved_after_run(agent)
-        result["error"] = final_response or (
-            render_exit_explanation(agent, _turn_exit_reason) if result["tools_may_have_run"] else
-            "session storage could not be written — check the state database "
-            f"health (`hermes {profile_cli_selector()}doctor`), then send your message again"
-        )
-        _cause = getattr(agent, "_last_persistence_error_cause", None)
-        result["failure_reason"] = "session_persistence_failed:" + (_cause or "unknown")
-    elif _exit_failure is not None:
-        if failed:
-            result["error"] = final_response or str(_turn_exit_reason)
-        stamp_failure(result, _exit_failure.reason, _exit_failure.retryable)
-    _stamp_unsaved(agent, result, saved)
+    _apply_terminal_result_status(
+        agent, result, final_response, _turn_exit_reason, failed, interrupted, _exit_failure, saved,
+    )
     # Cleanup failures are surfaced, but the response is returned either way (#8049).
     if _cleanup_errors:
         result["cleanup_errors"] = _cleanup_errors

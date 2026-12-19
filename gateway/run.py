@@ -40,7 +40,7 @@ from agent.conversation_compression import (
 from gateway.run_status_filter import EMPTY_LADDER_STATUS_PATTERN, _status_template_to_regex, hidden_outside_dm, is_terminal_failure_status
 import gateway.profile_scope_prefetch as _prefetch
 from agent.conversation_compression_archive import MERGED_DURABLE_ROWS, RETIRED_DURABLE_ROWS, UNNAMED_DURABLE_ROWS
-from agent.conversation_loop import INTERRUPT_WAITING_FOR_MODEL_PREFIX
+from agent.interrupt_control import INTERRUPT_WAITING_FOR_MODEL_PREFIX, ensure_interrupt_result_text, is_bare_interrupt_text, is_system_stop_result
 from agent.interrupt_compat import request_hard_interrupt
 from agent.message_metadata import ABSORBED_MESSAGE_UIDS, MERGED_TURN_PREFIX, MESSAGE_UID, copy_identity_fields, is_compaction_scaffolding, replay_metadata_fields
 from agent.turn_context import compression_made_progress
@@ -2833,7 +2833,7 @@ def _normalize_empty_agent_response(
     generic provider-failed reply and the user never sees /compact. Curated agent text survives.
     """
     is_overflow = is_context_overflow_failure_result(agent_result, history_len)
-    if response and not (is_overflow and _looks_like_gateway_provider_error(response)):
+    if response and not (is_overflow and _looks_like_gateway_provider_error(response)) and not (agent_result.get("interrupted") and is_bare_interrupt_text(response)):
         return response
     if agent_result.get("failed"):
         # ``error`` can be an EXPLICIT None (bypasses dict.get default) -> would render "failed: None".
@@ -2865,7 +2865,7 @@ def _normalize_empty_agent_response(
         # isn't lost in silence. (#31884)
         if api_calls == 0:
             return t("gateway.errors.interrupted_before_start")
-        return response
+        return ensure_interrupt_result_text(agent_result, final_response=response) if is_system_stop_result(agent_result) else ("" if is_bare_interrupt_text(response) else response)
     if api_calls > 0:
         # Hidden-reasoning-only retry exhaustion: the loop's sentinel text ("Codex response remained
         # incomplete after 3 continuation attempts") doubles as final_response, so it would be delivered
