@@ -16,7 +16,6 @@ an empty-content assistant turn. The synthetic row is hidden from the user
 """
 
 
-from agent.agent_runtime_helpers_placeholders import _INTERRUPTED_PLACEHOLDER
 from agent.turn_finalizer import finalize_turn
 
 
@@ -125,7 +124,8 @@ def _interrupted_tool_tail():
     ]
 
 
-def _finalize(agent, messages, *, interrupted, final_response=None):
+def _finalize(agent, messages, *, interrupted, final_response=None,
+              _turn_exit_reason="interrupted_by_user"):
     return finalize_turn(
         agent,
         final_response=final_response,
@@ -139,7 +139,7 @@ def _finalize(agent, messages, *, interrupted, final_response=None):
         user_message="edit the file",
         original_user_message="edit the file",
         _should_review_memory=False,
-        _turn_exit_reason="interrupted_by_user",
+        _turn_exit_reason=_turn_exit_reason,
     )
 
 
@@ -158,11 +158,10 @@ def test_interrupt_after_tool_closes_sequence_with_placeholder():
 
     # Tail must now be an assistant message, not a raw tool result.
     assert messages[-1]["role"] == "assistant"
-    # Hidden from user: content intentionally empty, display_kind marks it
-    # hidden; placeholder lives in api_content (LLM sees it via sidecar).
-    assert messages[-1]["content"] == ""
-    assert messages[-1]["display_kind"] == "hidden"
-    assert messages[-1]["api_content"] == _INTERRUPTED_PLACEHOLDER
+    # Visible closing row: the turn's reasoned stop line, stop-marked. A deliberate
+    # user Stop after tool calls no longer writes a hidden placeholder.
+    assert messages[-1]["content"] == "Operation interrupted: stopped by user."
+    assert messages[-1]["display_metadata"] == {"interrupted": True}
 
     # The persisted snapshot is alternation-safe: appending a new user
     # message would follow an assistant, not an orphan tool.
@@ -170,6 +169,25 @@ def test_interrupt_after_tool_closes_sequence_with_placeholder():
     assert agent.persisted_messages[-1]["role"] == "assistant"
     follow_on = agent.persisted_messages + [{"role": "user", "content": "forget it"}]
     _assert_no_tool_then_user(follow_on)
+
+
+def test_interrupt_alternation_sentinel_becomes_reasoned():
+    """A waiting-for-model sentinel must never be the visible closing row or result error."""
+    agent = _StubAgent()
+    agent._tool_interrupt_reason = "gateway shutdown"
+    messages = _interrupted_tool_tail()
+    sentinel = "Operation interrupted: waiting for model response (1.2s elapsed)."
+    result = _finalize(
+        agent, messages, interrupted=True, final_response=sentinel,
+        _turn_exit_reason="interrupted_by_system(gateway_shutdown)",
+    )
+
+    expected = "Operation interrupted: system stop (gateway shutdown)."
+    assert messages[-1]["role"] == "assistant"
+    assert messages[-1]["content"] == expected
+    assert result["final_response"] == expected
+    assert result["error"] == expected
+    assert "waiting for model response" not in messages[-1]["content"]
 
 
 
